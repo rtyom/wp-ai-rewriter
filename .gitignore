@@ -1,0 +1,9 @@
+*.zip
+.env
+.env.*
+!.env.example
+*.log
+catalog-test.html
+.idea/
+.vscode/
+node_modules/
