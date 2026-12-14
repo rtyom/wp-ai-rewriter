@@ -392,41 +392,67 @@ class AI_Image_Admin {
                 }
             });
             
-            $('#run-scheduler-now').click(function() {
-                var button = $(this);
-                var originalText = button.text();
-                
-                button.text('Processing...').prop('disabled', true);
-                $('#action-result').html('');
-                $('#processed-posts').html('');
-                
-                $.post(ajaxurl, {
-                    action: 'run_ai_scheduler',
-                    nonce: '<?php echo wp_create_nonce('ai_image_nonce'); ?>'
-                }, function(response) {
-                    if (response.success) {
-                        $('#action-result').html('<div class="notice notice-success"><p>' + response.data.message + '</p></div>');
-                        
-                        if (response.data.posts.length > 0) {
-                            var postsHtml = '<div style="margin-top: 15px;"><h4>Processed Posts:</h4><ul>';
-                            response.data.posts.forEach(function(post) {
-                                postsHtml += '<li><a href="<?php echo admin_url('post.php?post='); ?>' + post.id + '&action=edit" target="_blank">' + post.title + '</a> (' + post.action + ')</li>';
-                            });
-                            postsHtml += '</ul></div>';
-                            $('#processed-posts').html(postsHtml);
-                        }
-                    } else {
-                        $('#action-result').html('<div class="notice notice-error"><p>Error: ' + response.data + '</p></div>');
-                    }
-                    
-                    button.text(originalText).prop('disabled', false);
-                    setTimeout(function() { location.reload(); }, 5000);
-                    
-                }).fail(function() {
-                    $('#action-result').html('<div class="notice notice-error"><p>Request failed</p></div>');
-                    button.text(originalText).prop('disabled', false);
+            var schedulerButton = $('#run-scheduler-now');
+            var schedulerTimer;
+            var schedulerNonce = '<?php echo wp_create_nonce('ai_image_nonce'); ?>';
+            function schedulerMessage(message, error) {
+                $('#action-result').empty().append(
+                    $('<div>').addClass('notice ' + (error ? 'notice-error' : 'notice-info'))
+                        .append($('<p>').text(message))
+                );
+            }
+            function showSchedulerJob(job) {
+                if (!job) {
+                    schedulerButton.text('Run Scheduler Now').prop('disabled', false);
+                    return;
+                }
+                var active = job.state === 'queued' || job.state === 'running';
+                schedulerButton.text(active ? 'Processing...' : 'Run Scheduler Now').prop('disabled', active);
+                schedulerMessage(job.message + ' (' + job.processed + '/' + job.total + ')', job.state === 'failed');
+                var list = $('<ul>');
+                (job.posts || []).forEach(function(post) {
+                    list.append($('<li>').append($('<a>').attr({
+                        href: '<?php echo esc_url(admin_url('post.php')); ?>?post=' + Number(post.id) + '&action=edit',
+                        target: '_blank', rel: 'noopener'
+                    }).text(post.title)).append(document.createTextNode(' (' + post.action + ')')));
                 });
+                $('#processed-posts').empty().append(list);
+                if (active) schedulerTimer = setTimeout(pollScheduler, 4000);
+            }
+            function schedulerRequest(action) {
+                return $.ajax({url: ajaxurl, method: 'POST', dataType: 'json', timeout: 20000,
+                    data: {action: action, nonce: schedulerNonce}});
+            }
+            function schedulerFailure(xhr) {
+                var message = xhr.responseJSON && xhr.responseJSON.data;
+                schedulerMessage(typeof message === 'string' ? message :
+                    'Не удалось получить ответ сервера (HTTP ' + xhr.status + '). Задача могла продолжить работу; проверяем её состояние без повторного запуска.', true);
+                if (xhr.status === 401 || xhr.status === 403) {
+                    schedulerButton.text('Обновите страницу').prop('disabled', true);
+                } else {
+                    schedulerButton.text('Проверяем состояние...').prop('disabled', true);
+                    schedulerTimer = setTimeout(pollScheduler, 5000);
+                }
+            }
+            function pollScheduler() {
+                clearTimeout(schedulerTimer);
+                schedulerRequest('ai_scheduler_status').done(function(response) {
+                    if (response.success) showSchedulerJob(response.data);
+                    else schedulerMessage(response.data, true);
+                }).fail(schedulerFailure);
+            }
+            schedulerButton.click(function() {
+                clearTimeout(schedulerTimer);
+                schedulerButton.text('Запуск...').prop('disabled', true);
+                schedulerRequest('run_ai_scheduler').done(function(response) {
+                    if (response.success) showSchedulerJob(response.data);
+                    else {
+                        schedulerMessage(response.data, true);
+                        schedulerButton.text('Run Scheduler Now').prop('disabled', false);
+                    }
+                }).fail(schedulerFailure);
             });
+            pollScheduler();
         });
         </script>
         
