@@ -3,6 +3,7 @@ if (!defined('ABSPATH')) { exit; }
 
 /** Live availability and prices, backed by a reviewed compatibility registry. */
 class AI_Model_Catalog {
+    const DEFAULT_TEXT_MODEL = 'gpt-6.2-astra';
     const VERIFIED = '2026-12-10';
     const CACHE = 'ai_openai_model_catalog';
     const CRON = 'ai_refresh_model_catalog';
@@ -150,7 +151,7 @@ class AI_Model_Catalog {
                 'note' => preg_match('/-20[0-9]{2}-[0-9]{2}-[0-9]{2}$/D', $id) ? 'Фиксированная версия. Для обновления выберите основное имя модели.' : 'Обнаружена в API. Характеристики проверяются общей кнопкой обновления.', 'source' => null);
         }
         foreach (array('text' => 'ai_rewrite_model', 'image' => 'ai_image_model') as $type => $option) {
-            $saved = get_option($option, $type === 'text' ? 'gpt-4o-mini' : 'gpt-image-2');
+            $saved = get_option($option, $type === 'text' ? self::DEFAULT_TEXT_MODEL : 'gpt-image-2');
             if (is_string($saved) && !isset($models[$saved])) {
                 $models[$saved] = array('id' => $saved, 'type' => $type, 'input' => null, 'output' => null,
                     'rank' => null, 'generation' => 'unknown', 'supported' => false,
@@ -181,7 +182,7 @@ class AI_Model_Catalog {
         }
     }
 
-    public static function sanitize_text($value) { return self::sanitize($value, 'text', 'ai_rewrite_model', 'gpt-4o-mini'); }
+    public static function sanitize_text($value) { return self::sanitize($value, 'text', 'ai_rewrite_model', self::DEFAULT_TEXT_MODEL); }
     public static function sanitize_image($value) { return self::sanitize($value, 'image', 'ai_image_model', 'gpt-image-2'); }
 
     public static function sanitize_quality($value) {
@@ -216,53 +217,50 @@ class AI_Model_Catalog {
 
     public static function render_header() {
         ?>
-        <h2>Каталог моделей OpenAI</h2>
-        <p><button type="button" class="button" id="ai-refresh-models">Обновить модели и цены</button>
-        <span id="ai-catalog-status" role="status" aria-live="polite"></span></p>
-        <p id="ai-price-status" role="status" aria-live="polite"></p>
-        <p class="description">Модели, характеристики и цены обновляются только общей кнопкой, без cron. Список доступности проверяется
-        сохранённым API-ключом. Документация и базовые цены Standard в USD за 1 млн токенов загружаются без API-ключа,
-        через тот же прокси. Дата проверки и ошибки показаны у каждой модели. При ошибке сохраняются прежние данные.
-        Первоначальный справочник проверен <?php echo esc_html(self::VERIFIED); ?>.
-        Новые основные версии моделей становятся доступными после подтверждения нужного API и модальности в документации.
-        Обновление плагина требуется только при изменении протокола API или формата документации.
-        <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer">Тарифы OpenAI</a>.
-        Наличие модели в списке API не гарантирует доступ к генерации: могут потребоваться дополнительные права.</p>
+        <details class="ai-catalog">
+            <summary>Справка по моделям и тарифам</summary>
+            <div class="ai-catalog-body">
+                <div class="ai-catalog-refresh">
+                    <button type="button" class="button button-small" id="ai-refresh-models">Обновить модели и цены</button>
+                    <span id="ai-catalog-status" role="status" aria-live="polite"></span>
+                </div>
+                <div id="ai-price-status" role="status" aria-live="polite"></div>
+                <p>Тарифы Standard в долларах США за 1 млн токенов. Веб-поиск оплачивается отдельно.
+                    Стоимость изображения зависит от размера и качества.
+                    <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer">Тарифы OpenAI</a>
+                </p>
+                <?php foreach (array('text' => 'Текст', 'image' => 'Изображения') as $type => $title): ?>
+                    <div class="ai-rates-scroll">
+                        <table class="widefat striped ai-rates">
+                            <caption><?php echo esc_html($title); ?></caption>
+                            <thead><tr>
+                                <th scope="col">Модель</th>
+                                <th scope="col">Вход, $</th>
+                                <th scope="col">Выход, $</th>
+                                <th scope="col">Доступность</th>
+                                <th scope="col">Проверка данных</th>
+                            </tr></thead>
+                            <tbody id="ai-rates-<?php echo esc_attr($type); ?>"></tbody>
+                        </table>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </details>
         <?php
     }
 
     public static function render_picker($type) {
         $option = $type === 'text' ? 'ai_rewrite_model' : 'ai_image_model';
-        $current = get_option($option, $type === 'text' ? 'gpt-4o-mini' : 'gpt-image-2');
+        $current = get_option($option, $type === 'text' ? self::DEFAULT_TEXT_MODEL : 'gpt-image-2');
         ?>
         <div class="ai-model-picker" data-type="<?php echo esc_attr($type); ?>">
-            <label for="<?php echo esc_attr($option); ?>"><strong><?php echo $type === 'text' ? 'Модель для текста' : 'Модель для изображений'; ?></strong></label>
+            <label class="screen-reader-text" for="<?php echo esc_attr($option); ?>"><?php echo $type === 'text' ? 'Модель для текста' : 'Модель для изображений'; ?></label>
             <select id="<?php echo esc_attr($option); ?>" name="<?php echo esc_attr($option); ?>">
                 <?php foreach (self::payload()['models'] as $model): if ($model['type'] !== $type) { continue; } ?>
                 <option value="<?php echo esc_attr($model['id']); ?>" <?php selected($current, $model['id']); ?>
                     <?php disabled($current !== $model['id'] && (!$model['supported'] || $model['available'] === false)); ?>><?php echo esc_html($model['id']); ?></option>
                 <?php endforeach; ?>
             </select>
-            <div class="ai-catalog-controls" hidden>
-                <p><button type="button" class="button" data-pick="cheap"><?php echo $type === 'text' ? 'Выбрать самую дешёвую' : 'Выбрать по минимальному тарифу'; ?></button>
-                <button type="button" class="button" data-pick="quality">Выбрать по качеству</button>
-                <label>Показать <select data-filter><option value="current">Актуальные</option><option value="all">Все, включая предыдущие и неизвестные</option></select></label>
-                <label>Порядок <select data-sort><option value="quality">По качеству</option><option value="cheap">По стоимости</option><option value="name">По названию</option></select></label></p>
-                <?php if ($type === 'text'): ?>
-                <p>Пример расчёта на одну статью:
-                <label>вход <input type="number" data-input-tokens value="2000" min="1" max="1000000" step="1" style="width:100px"></label>
-                <label>выход <input type="number" data-output-tokens value="1000" min="1" max="128000" step="1" style="width:100px"></label> токенов.</p>
-                <p class="description">Оценка без кэша, налогов и дополнительных reasoning-токенов. Реальный расход может отличаться.</p>
-                <?php else: ?>
-                <p class="description">Сравнение по тарифу выходных токенов. При одинаковом тарифе цена картинки может отличаться:
-                она зависит от модели, размера, качества и числа токенов. Равный тариф не означает равную стоимость картинки.
-                <a href="https://developers.openai.com/api/docs/guides/image-generation#calculating-costs" target="_blank" rel="noopener noreferrer">Калькулятор OpenAI</a>.</p>
-                <?php endif; ?>
-                <p class="ai-pick-status" role="status" aria-live="polite"></p>
-                <div style="overflow-x:auto"><table class="widefat striped"><thead><tr><th>Модель</th><th>Вход (текст), $/1M</th><th><?php echo $type === 'text' ? 'Выход (текст), $/1M' : 'Выход (изображение), $/1M'; ?></th><th><?php echo $type === 'text' ? 'Пример, $/статья' : 'Рекомендация'; ?></th><th>Доступность</th></tr></thead><tbody></tbody></table></div>
-            </div>
-            <p class="description">Рекомендация по качеству основана на позиционировании OpenAI, а не на тесте ваших статей.
-            Быстрый выбор учитывает фильтр и модели, найденные для вашего ключа. Изменения применяются кнопкой «Save Settings».</p>
         </div>
         <?php
     }

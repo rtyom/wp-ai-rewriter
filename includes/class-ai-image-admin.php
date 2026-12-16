@@ -140,7 +140,12 @@ class AI_Image_Admin {
                     </tr>
                 </table>
                 
-                <?php $this->proxy_settings_fields(); ?>
+                <details class="ai-catalog">
+                    <summary>Настройки прокси</summary>
+                    <div class="ai-catalog-body">
+                        <?php $this->proxy_settings_fields(); ?>
+                    </div>
+                </details>
                 <?php AI_Model_Catalog::render_header(); ?>
 
                 <h2>Image Generation</h2>
@@ -468,7 +473,6 @@ class AI_Image_Admin {
     private function proxy_settings_fields() {
         $proxy = AI_HTTP_Client::settings();
         ?>
-        <h2>Прокси для нейросети</h2>
         <p>Применяется к рерайту и генерации изображений, вручную и по расписанию. Требуется PHP cURL.</p>
         <table class="form-table">
             <tr>
@@ -653,7 +657,8 @@ class AI_Image_Admin {
     
     public function enqueue_admin_scripts($hook) {
         if ($hook === 'settings_page_ai-content-settings') {
-            wp_enqueue_script('ai-model-catalog', AI_POST_IMAGES_URL . 'assets/model-catalog.js', array(), '5.5', true);
+            wp_enqueue_style('ai-model-catalog', AI_POST_IMAGES_URL . 'assets/model-catalog.css', array(), '5.9');
+            wp_enqueue_script('ai-model-catalog', AI_POST_IMAGES_URL . 'assets/model-catalog.js', array(), '5.9', true);
             wp_localize_script('ai-model-catalog', 'AIModelCatalog', array(
                 'url' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('ai_model_catalog'),
                 'catalog' => AI_Model_Catalog::payload()

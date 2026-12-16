@@ -110,16 +110,36 @@ $rewriter = new AI_Content_Rewriter();
 $method = new ReflectionMethod($rewriter, 'call_chatgpt_api');
 AI_HTTP_Client::$response = response(array('status' => 'completed', 'output' => array(
     array('type' => 'reasoning', 'summary' => array()),
+    array('type' => 'web_search_call', 'status' => 'completed', 'action' => array('type' => 'search')),
     array('type' => 'message', 'content' => array(array('type' => 'output_text', 'text' => '<structure>ok</structure>'))))));
 check($method->invoke($rewriter, 'prompt') === '<structure>ok</structure>', 'Responses text extracted from message output');
 $call = end(AI_HTTP_Client::$calls);
 $body = json_decode($call[1]['body'], true);
 check($call[0] === 'https://api.openai.com/v1/responses' && $body['model'] === 'gpt-6.2-astra' && $body['store'] === false && !isset($body['temperature']), 'Selected new model sent to Responses without unsupported temperature');
+check($body['tool_choice'] === 'required' && count($body['tools']) === 1 && $body['tools'][0]['type'] === 'web_search'
+    && $body['tools'][0]['external_web_access'] === true && $body['tools'][0]['search_context_size'] === 'high', 'Live search is mandatory without admin configuration');
+$message = array('type' => 'message', 'content' => array(array('type' => 'output_text', 'text' => '<content>Без поиска</content>')));
+foreach (array(array(), array('type' => 'web_search_call', 'status' => 'failed'),
+    array('type' => 'web_search_call', 'status' => 'completed', 'action' => array('type' => 'open_page'))) as $invalid) {
+    AI_HTTP_Client::$response = response(array('status' => 'completed', 'output' => array($invalid, $message)));
+    check($method->invoke($rewriter, 'prompt') === false, 'No rewrite without successful search');
+}
+$citation = array('type' => 'url_citation', 'start_index' => 19, 'end_index' => 22, 'url' => 'https://example.org/a?x=1&y=2');
+$message['content'][0]['text'] = '<content><p>Привет [1] и [2]</p></content>';
+$message['content'][0]['annotations'] = array($citation, array_merge($citation, array('start_index' => 25, 'end_index' => 28, 'url' => 'https://example.kz/')));
+AI_HTTP_Client::$response = response(array('status' => 'completed', 'output' => array(
+    array('type' => 'web_search_call', 'status' => 'completed', 'action' => array('type' => 'search', 'sources' => array(array('url' => 'https://example.org/')))), $message)));
+check(trim(preg_replace('/ +/', ' ', $method->invoke($rewriter, 'prompt'))) === '<content><p>Привет <a href="https://example.org/a?x=1&amp;y=2">example.org</a> и <a href="https://example.kz/">example.kz</a></p></content>', 'Multiple inline citations retain Cyrillic text and HTML');
+$render = new ReflectionMethod($rewriter, 'render_citations');
+$html = '<content><p>Привет <a href="https://example.org/a?x=1&amp;y=2">Источник</a></p></content>';
+check($render->invoke($rewriter, $html, array($citation)) === $html, 'Existing HTML source link is not duplicated');
+check($render->invoke($rewriter, $html, array(array_merge($citation, array('url' => 'javascript:alert(1)')))) === $html, 'Unsafe annotation URLs ignored');
 AI_HTTP_Client::$response = response(array('status' => 'incomplete', 'output' => array()));
 check($method->invoke($rewriter, 'prompt') === false, 'Incomplete response cannot update article');
 $options['ai_rewrite_model'] = 'gpt-4o-mini';
 AI_HTTP_Client::$response = response(array('choices' => array(array('message' => array('content' => 'legacy')))));
-check($method->invoke($rewriter, 'prompt') === 'legacy' && end(AI_HTTP_Client::$calls)[0] === 'https://api.openai.com/v1/chat/completions', 'Existing text model retains Chat Completions');
+$before = count(AI_HTTP_Client::$calls);
+check($method->invoke($rewriter, 'prompt') === false && count(AI_HTTP_Client::$calls) === $before, 'Chat-only route cannot silently bypass mandatory search');
 $options['ai_image_model'] = 'gpt-image-2.6-flare';
 $options['ai_image_quality'] = 'max';
 $generator = new AI_Image_Generator();

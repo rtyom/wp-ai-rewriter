@@ -1,33 +1,5 @@
 (function () {
     'use strict';
-    // Shared pure selection rules, also exercised by the standalone tests.
-    function cost(model, input, output) {
-        if (model.input === null || model.output === null) return null;
-        return model.type === 'text' ? (model.input * input + model.output * output) / 1000000 : model.output;
-    }
-    function compare(mode, input, output) {
-        return function (a, b) {
-            if (mode === 'name') return a.id.localeCompare(b.id);
-            if (mode === 'cheap') {
-                const ac = cost(a, input, output), bc = cost(b, input, output);
-                const delta = (ac === null ? Infinity : ac) - (bc === null ? Infinity : bc);
-                if (delta && !Number.isNaN(delta)) return delta;
-            }
-            const rank = (b.rank || 0) - (a.rank || 0);
-            if (rank) return rank;
-            const av = (a.id.match(/^gpt-(?:image-)?([0-9.]+)/) || ['', ''])[1].split('.').map(Number);
-            const bv = (b.id.match(/^gpt-(?:image-)?([0-9.]+)/) || ['', ''])[1].split('.').map(Number);
-            for (let i = 0; i < Math.max(av.length, bv.length); i++) {
-                const delta = (bv[i] || 0) - (av[i] || 0);
-                if (delta) return delta;
-            }
-            return a.id.localeCompare(b.id);
-        };
-    }
-    function candidates(models, type, filter) {
-        return models.filter(m => m.type === type && m.supported && m.available === true &&
-            (filter === 'all' || m.generation === 'current'));
-    }
     function priceStatus(model) {
         if (!model.price_origin) return 'Цена не проверена' + (model.price_error ? '. ' + model.price_error : '');
         let label = (model.price_origin === 'live' ? 'Цены OpenAI: ' : 'Резервные цены плагина: ') + model.price_checked;
@@ -62,7 +34,7 @@
         return {catalog: current, total: ids.length, failed, listError};
     }
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = {cost, compare, candidates, priceStatus, updateCatalog};
+        module.exports = {priceStatus, updateCatalog};
         return;
     }
     if (typeof AIModelCatalog === 'undefined') return;
@@ -82,13 +54,6 @@
         return m.available ? 'Есть в списке API' : 'Нет в списке API';
     }
     function price(value) { return value === null ? 'Нет данных' : '$' + value.toLocaleString('ru-RU', {maximumFractionDigits: 6}); }
-    function counts(picker) {
-        function count(selector, fallback, max) {
-            const field = picker.querySelector(selector);
-            return field ? Math.min(max, Math.max(1, Number(field.value) || fallback)) : fallback;
-        }
-        return [count('[data-input-tokens]', 2000, 1000000), count('[data-output-tokens]', 1000, 128000)];
-    }
     function imageOptions() {
         const select = document.getElementById('ai_image_model');
         const model = catalog.models.find(m => m.id === select.value && m.type === 'image');
@@ -105,62 +70,49 @@
     function render(picker, rebuild) {
         const type = picker.dataset.type;
         const select = picker.querySelector('select[name]');
-        const filter = picker.querySelector('[data-filter]').value;
-        const mode = picker.querySelector('[data-sort]').value;
-        const [input, output] = counts(picker);
         const models = catalog.models.filter(m => m.type === type);
         if (rebuild) {
             const saved = select.value;
             select.replaceChildren();
             models.forEach(m => {
-                const option = element('option', m.id + ' — ' + availability(m) + (!m.supported ? '; совместимость не проверена' : ''));
+                const option = element('option', m.id);
                 option.value = m.id;
                 option.disabled = m.id !== saved && (!m.supported || m.available === false);
                 select.append(option);
             });
             select.value = saved;
         }
-        const body = picker.querySelector('tbody');
-        body.replaceChildren();
-        const shown = models.filter(m => filter === 'all' || m.generation === 'current' || m.id === select.value)
-            .sort(compare(mode, input, output));
-        shown.forEach(m => {
+        const body = document.getElementById('ai-rates-' + type);
+        const rows = document.createDocumentFragment();
+        models.forEach(m => {
             const row = element('tr');
             const name = element('td');
-            const button = element('button', (m.id === select.value ? '✓ ' : '') + m.id);
-            button.type = 'button';
-            button.className = 'button-link';
-            button.disabled = !m.supported || m.available === false;
-            button.addEventListener('click', () => {
-                select.value = m.id;
-                select.dispatchEvent(new Event('change', {bubbles: true}));
-            });
-            name.append(button);
-            name.append(element('div', m.generation === 'retired' ? 'Снята с эксплуатации' : m.generation === 'legacy' ? 'Устаревшая' : m.generation === 'previous' ? 'Предыдущее поколение' : m.generation === 'unknown' ? 'Не проверена' : 'Актуальная'));
+            const title = element(m.source ? 'a' : 'span', m.id);
             if (m.source) {
-                const link = element('a', 'Описание и тарифы');
-                link.href = m.source; link.target = '_blank'; link.rel = 'noopener noreferrer';
-                name.append(link);
+                title.href = m.source;
+                title.target = '_blank';
+                title.rel = 'noopener noreferrer';
             }
-            name.append(element('div', priceStatus(m)));
-            if (m.metadata_checked) name.append(element('div', 'Характеристики: ' + m.metadata_checked));
-            if (m.metadata_error) name.append(element('div', m.metadata_error));
-            row.append(name, element('td', price(m.input)), element('td', price(m.output)),
-                element('td', type === 'text' ? price(cost(m, input, output)) + ' · ' + m.note : m.note),
-                element('td', availability(m)));
-            body.append(row);
+            if (m.id === select.value) title.className = 'ai-current-model';
+            name.append(title);
+            if (m.note) name.append(element('small', m.note));
+            const state = element('td', availability(m));
+            const generations = {retired: 'Снята с эксплуатации', legacy: 'Устаревшая', previous: 'Предыдущее поколение', unknown: 'Не проверена'};
+            if (generations[m.generation]) state.append(element('small', generations[m.generation]));
+            const checks = element('td', priceStatus(m));
+            if (m.metadata_checked) checks.append(element('small', 'Характеристики: ' + m.metadata_checked));
+            if (m.metadata_error) checks.append(element('small', m.metadata_error));
+            row.append(name, element('td', price(m.input)), element('td', price(m.output)), state, checks);
+            rows.append(row);
         });
-        picker.querySelectorAll('[data-pick]').forEach(button => {
-            button.disabled = pricesUpdating || !candidates(catalog.models, type, filter).some(m =>
-                button.dataset.pick === 'cheap' ? cost(m, input, output) !== null : m.rank !== null);
-        });
+        body.replaceChildren(rows);
         imageOptions();
     }
     function renderAll() {
         const unknown = catalog.models.filter(m => !m.supported && m.available).length;
         status.textContent = (catalog.updated ? 'Список проверен: ' + catalog.updated + (catalog.stale ? ' (старше суток)' : '') : 'Список ещё не проверен.') +
             (catalog.error ? ' Ошибка последней проверки: ' + catalog.error : '') +
-            (unknown ? ' Новых/непроверенных версий: ' + unknown + '. См. фильтр «Все».' : '');
+            (unknown ? ' Новых/непроверенных версий: ' + unknown + '.' : '');
         pickers.forEach(p => render(p, true));
         if (!pricesUpdating) {
             const priced = catalog.models.filter(m => m.supported);
@@ -172,25 +124,7 @@
         }
     }
     pickers.forEach(picker => {
-        picker.querySelector('.ai-catalog-controls').hidden = false;
         picker.addEventListener('change', () => render(picker, false));
-        picker.querySelectorAll('input[type="number"]').forEach(field => field.addEventListener('input', () => render(picker, false)));
-        picker.querySelectorAll('[data-pick]').forEach(button => button.addEventListener('click', () => {
-            const [input, output] = counts(picker);
-            const mode = button.dataset.pick;
-            const available = candidates(catalog.models, picker.dataset.type, picker.querySelector('[data-filter]').value)
-                .filter(m => mode === 'cheap' ? cost(m, input, output) !== null : m.rank !== null)
-                .sort(compare(mode, input, output));
-            if (!available.length) return;
-            picker.querySelector('select[name]').value = available[0].id;
-            let message = 'Выбрана ' + available[0].id + '. Нажмите Save Settings для применения.';
-            if (mode === 'cheap') {
-                const ties = available.filter(m => cost(m, input, output) === cost(available[0], input, output));
-                if (ties.length > 1) message += ' Минимальный тариф одинаков у: ' + ties.map(m => m.id).join(', ') + '.';
-            }
-            picker.querySelector('.ai-pick-status').textContent = message;
-            render(picker, false);
-        }));
     });
     const quality = document.querySelector('[name="ai_image_quality"]');
     if (quality) quality.addEventListener('change', imageOptions);

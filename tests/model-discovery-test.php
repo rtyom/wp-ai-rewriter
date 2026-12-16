@@ -55,7 +55,9 @@ AI_Model_Discovery::refresh('gpt-7-sol');
 $options['ai_rewrite_model'] = 'gpt-7-sol';
 $rewriter = new AI_Content_Rewriter();
 $method = new ReflectionMethod($rewriter, 'call_chatgpt_api');
-AI_HTTP_Client::$response = response(array('status' => 'completed', 'output' => array(array('type' => 'message', 'content' => array(array('type' => 'output_text', 'text' => 'new text'))))));
+AI_HTTP_Client::$response = response(array('status' => 'completed', 'output' => array(
+    array('type' => 'web_search_call', 'status' => 'completed', 'action' => array('type' => 'search')),
+    array('type' => 'message', 'content' => array(array('type' => 'output_text', 'text' => 'new text'))))));
 check($method->invoke($rewriter, 'prompt') === 'new text', 'Discovered text model runs through Responses adapter');
 $call = end(AI_HTTP_Client::$calls);
 $body = json_decode($call[1]['body'], true);

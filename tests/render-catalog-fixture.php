@@ -14,6 +14,7 @@ $options[AI_Model_Catalog::CACHE] = array('key_hash' => hash('sha256', 'test-key
     'ids' => array_merge(array_keys(AI_Model_Catalog::registry()), array('gpt-99')), 'updated' => time());
 ?><!doctype html><html lang="ru"><meta charset="utf-8"><title>Catalog interaction fixture</title>
 <style>body{font:15px Arial;margin:32px;color:#1d2327}td,th{padding:10px;text-align:left;border-bottom:1px solid #ddd}select,button,input{padding:6px;margin:4px}table{width:100%;border-collapse:collapse}.description{color:#50575e;line-height:1.6}.button-link{border:0;background:none;color:#2271b1;cursor:pointer}button:disabled{color:#777;cursor:default}</style>
+<style>.screen-reader-text{position:absolute;clip-path:inset(50%)}<?php echo file_get_contents(dirname(__DIR__) . '/assets/model-catalog.css'); ?></style>
 <form>
 <?php AI_Model_Catalog::render_header(); ?>
 <h2>Изображения</h2><?php AI_Model_Catalog::render_picker('image'); ?>

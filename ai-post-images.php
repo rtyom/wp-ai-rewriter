@@ -2,7 +2,7 @@
 /**
  * Plugin Name: AI Post Images
  * Description: Генерация изображений и реврайт контента через ChatGPT API
- * Version: 5.7
+ * Version: 5.9
  * Author: Your Name
  */
 
